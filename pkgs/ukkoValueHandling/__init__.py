@@ -1,13 +1,19 @@
-from .valueHandling import (
+from .src.valueHandling import (
     ValueLimitations,
-    ValueGroup,
-    ValueInfo,
+    ValueSpec,
+    SourcedSpec,
+    ValueSourceList,
+    GroupOfSourcedSpecs,
+    SourcedSpecWithUsage,
     parseNamedParams_orErrMsg,
 )
 
 __all__ = [
     "ValueLimitations",
-    "ValueInfo",
-    "ValueGroup",
+    "ValueSpec",
+    "SourcedSpec",
+    "ValueSourceList",
+    "GroupOfSourcedSpecs",
+    "SourcedSpecWithUsage",
     "parseNamedParams_orErrMsg",
 ]
