@@ -8,6 +8,8 @@ from .src.valueHandling import (
     parseNamedParams_orErrMsg,
 )
 
+from .src.class_PacketIdBytes import PacketIdBytes
+
 __all__ = [
     "ValueLimitations",
     "ValueSpec",
@@ -16,4 +18,5 @@ __all__ = [
     "GroupOfSourcedSpecs",
     "SourcedSpecWithUsage",
     "parseNamedParams_orErrMsg",
+    "PacketIdBytes",
 ]

@@ -38,28 +38,50 @@ class ValueLimitations:
     def hasLimits(self) -> bool:
         return self.minValue is not None or self.maxValue is not None
 
-    def asText(self, defaultValue: Any | None = None) -> str:
+    def asText_withDefault(self, defaultValue: Any | None = None) -> str:
 
         myKindRange = ValueLimitations.kind_numericInfo(self.kind)
         if myKindRange == (self.minValue, self.maxValue):
-            return self.kind or "Unknown"
+            result = self.kind or "Unknown"
+        elif self.minValue is None and self.maxValue is None:
+            result = "Any" if not self.kind else self.kind
+        else:
+            result = f"{self.kind if self.kind not in ['float',None] else ''}"
 
-        if self.minValue is None and self.maxValue is None:
-            return "Any" if not self.kind else self.kind
-
-        result = f"{self.kind if self.kind not in ['float',None] else ''}"
+        defaultValueTxt = (
+            None
+            if defaultValue is None
+            else escapeFormatting.escapeIfNeeded(str(defaultValue))
+        )
 
         if self.minValue is not None and self.maxValue is not None:
             if self.minValue != self.maxValue:
-                result += f" [{self.minValue}…{self.maxValue}]"
+                if self.minValue == defaultValue:
+                    defaultValueTxt = None
+                    minSuffix = "^"
+                else:
+                    minSuffix = ""
+                if self.maxValue == defaultValue:
+                    defaultValueTxt = None
+                    maxSuffix = "^"
+                else:
+                    maxSuffix = ""
+
+                result += f" [{minSuffix}{self.minValue}…{self.maxValue}{maxSuffix}]"
+            elif defaultValue is None:
+                result += f" [⚠️  Forced {self.minValue}]"
             elif self.minValue != defaultValue:
-                result += f" [Locked {self.minValue}]"
+                result += f" [⚠️  Locked {self.minValue}]"
             else:
-                result += f" [Locked]"
+                result += f" [Locked {defaultValueTxt}]"
+                defaultValueTxt = None
         elif self.minValue is not None:
             result += f" ≥ {self.minValue}"
         elif self.maxValue is not None:
             result += f" ≤ {self.maxValue}"
+
+        if defaultValueTxt is not None:
+            result += f" (Default {defaultValueTxt})"
 
         return result.strip()
 
@@ -67,9 +89,9 @@ class ValueLimitations:
         obj: dict[str, Any] = {}
 
         if not self._errors:
-            return self.asText(defaultValue)
+            return self.asText_withDefault(defaultValue)
         else:
-            obj["asText"] = self.asText(defaultValue)
+            obj["asText"] = self.asText_withDefault(defaultValue)
             if self.kind is not None:
                 obj["kind"] = self.kind
             if self.minValue is not None:
@@ -84,7 +106,10 @@ class ValueLimitations:
         """Returns (errorMsg, refinedValue)"""
 
         def returnFailure(msg: str) -> Tuple[str, Any]:
-            return f"{asJsonStr(value)} is {msg}. Valid: {self.asText()}", value
+            return (
+                f"{asJsonStr(value)} is {msg}. Valid: {self.asText_withDefault()}",
+                value,
+            )
 
         if self.kind == "float":
             try:
@@ -188,6 +213,14 @@ class ValueLimitations:
         "uint": (0, 2**64 - 1),
         "int": (-(2**63), 2**63 - 1),
         "float": (float("-inf"), float("inf")),
+        "UINT8": (0, 2**8 - 1),
+        "INT8": (-(2**7), 2**7 - 1),
+        "UINT16": (0, 2**16 - 1),
+        "INT16": (-(2**15), 2**15 - 1),
+        "UINT32": (0, 2**32 - 1),
+        "INT32": (-(2**31), 2**31 - 1),
+        "UINT64": (0, 2**64 - 1),
+        "INT64": (-(2**63), 2**63 - 1),
     }
 
     @staticmethod
@@ -212,6 +245,10 @@ class ValueSourceList:
         self.srcs = _src or list[str]()
 
     @property
+    def isEmpty(self) -> bool:
+        return len(self.srcs) == 0
+
+    @property
     def flatName(self) -> str:
         return ".".join([x for x in self.srcs if ((x != "") and not x.endswith("<"))])
 
@@ -230,7 +267,7 @@ class ValueSourceList:
         return parentObj, self.sanitiseFieldName(nameOut)
 
     def asJsonable(
-        self, style: Literal["text", "full", "simple"]
+        self, style: Literal["text", "full", "simple"] = "full"
     ) -> str | dict[str, Any]:
         if style == "text":
             result = self.flatName
@@ -253,9 +290,13 @@ class ValueSourceList:
 
             return result
 
+    @property
+    def location(self) -> str:
+        return ".".join(self.locationList)
+
     def getLocation(self, unlessThis: str | None = None) -> str | None:
-        extent = ".".join([self.sanitiseFieldName(x) for x in self.srcs])
-        return None if (extent == unlessThis) else extent
+        _location = self.location
+        return None if (_location == unlessThis) else _location
 
     @property
     def isHidden(self) -> bool:
@@ -268,6 +309,10 @@ class ValueSourceList:
     def sanitiseFieldName(name: str) -> str:
         """Remove the suffix '<' from a field name, if it has one. The suffix is used in the spec to indicate that the field should collapse - the names get shifted up one."""
         return name.removesuffix("<")
+
+    @property
+    def locationList(self) -> tuple[str, ...]:
+        return tuple([self.sanitiseFieldName(x) for x in self.srcs])
 
 
 class ValueSpec:
@@ -290,12 +335,10 @@ class ValueSpec:
     def asPrettyText(self) -> str:
 
         _limitations = self.limitations
-        _default = self.defaultValue
+
         result = ""
         if _limitations is not None:
-            result += f"{_limitations.asText(_default)}"
-        if _default is not None:  # and _default != 0:
-            result += f"+default={escapeFormatting.escapeIfNeeded(str(_default))}"
+            result += f"{_limitations.asText_withDefault(self.defaultValue)}"
         return result
 
     def asJsonable(self):
@@ -384,12 +427,24 @@ class SourcedSpec:
         result["spec"] = self.spec.asJsonable()
         return result
 
+    def asPretty(self, skipName: bool = False) -> str:
+        result = dict[str, Any]()
+        extras = self.srcList.asJsonable("simple" if skipName else "full")
+        if extras and isinstance(extras, dict):
+            result.update(extras)
+
+        return self.spec.asPrettyText() + " @" + self.srcList.location
+
     def getObjectAndElementName(self, topObject: Any) -> tuple[Any, str]:
         return self.srcList.getObjectAndElementName(topObject)
 
     def merge(self, other: "SourcedSpec"):
-        if self.srcList != other.srcList:
-            raise ValueError("Sources not matching")
+        if self.srcList.isEmpty:
+            self.srcList = other.srcList
+        elif self.srcList != other.srcList:
+            raise ValueError(
+                f"Sources not matching: Merging {other.srcList.asJsonable()} to {self.srcList.asJsonable()}"
+            )
         self.spec.merge(other.spec)
 
     @property
@@ -438,7 +493,7 @@ class GroupOfSourcedSpecs(dict[str, SourcedSpec]):
         src: dict[str, ValueSpec] | None,
         includeHidden: bool = True,
         withExtraLogging: bool = False,
-    ):
+    ) -> "GroupOfSourcedSpecs":
 
         flatList = list[SourcedSpec]()
 
@@ -472,7 +527,7 @@ class GroupOfSourcedSpecs(dict[str, SourcedSpec]):
         name = value.flatName
         if name not in self:
             self[name] = deepcopy(value)
-        else:
+        elif asJsonStr(self[name]) != asJsonStr(value):
             appLog.print_warning(
                 f"Duplicate SourcedSpec for '{name}': {asJsonStr(self[name])} <- {asJsonStr(value)}"
             )
@@ -517,3 +572,20 @@ def parseNamedParams_orErrMsg(paramsTxt: str) -> dict[str, Any] | str:
         return f"Parsed `{paramsTxt}` as a non-dictionary type: {type(params)}"
     except Exception as e:
         return f"Unable to parse: `{paramsTxt}` ({e})"
+
+
+class IdBytes:
+    def __init__(self, src: dict[int, int] | None = None):
+        self.ids = src or {}
+
+    def asText(self) -> str:
+        return ",".join([f"{value}@{addr}" for addr, value in self.ids.items()])
+
+    def isMatchForPacket(self, packet: bytes):
+        for addr, value in self.ids.items():
+            if len(packet) >= addr:
+                return False
+            if packet[addr] != value:
+                return False
+
+        return True
