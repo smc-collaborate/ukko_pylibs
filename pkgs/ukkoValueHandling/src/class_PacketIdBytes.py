@@ -25,3 +25,7 @@ class PacketIdBytes:
                 return False
 
         return True
+
+    @property
+    def isEmpty(self) -> bool:
+        return len(self.lookup) == 0
